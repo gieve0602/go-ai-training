@@ -1,20 +1,16 @@
 package main
 
-import "sync"
+import (
+	"errors"
+	"sync"
+)
 
-//定义 Config 结构体，包含 AppName string 和 Port int。
-//定义 ConfigManager，包含 sync.Once 和 *Config。
-//提供 GetConfig() 方法。
-//初始化逻辑只允许执行一次。
-//初始化时设置：
-//- AppName = "GoWorker"
-//- Port = 8080
-//暂时不使用 Mutex 或 Atomic。
-//保证多个 Goroutine 并发调用时安全。
+var ErrReceiverNil = errors.New("method receiver cannot not be nil")
 
 type Config struct {
-	AppName string
-	Port    int
+	WorkerCount int
+	MaxRetries  int
+	AppName     string
 }
 
 type ConfigManager struct {
@@ -24,14 +20,22 @@ type ConfigManager struct {
 
 func (cm *ConfigManager) loadConfig() {
 	cm.config = &Config{
-		AppName: "GoWorker",
-		Port:    8080,
+		AppName:     "TaskManager",
+		WorkerCount: 3,
+		MaxRetries:  3,
 	}
 }
 
-func (cm *ConfigManager) GetConfig() Config {
+func (cm *ConfigManager) GetConfig() (Config, error) {
+	if cm == nil {
+		return Config{}, ErrReceiverNil
+	}
 	cm.once.Do(func() {
 		cm.loadConfig()
 	})
-	return *cm.config
+	return *cm.config, nil
+}
+
+func NewConfigManager() *ConfigManager {
+	return &ConfigManager{}
 }

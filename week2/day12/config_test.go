@@ -15,9 +15,9 @@ func TestConfigManagerConcurrent(t *testing.T) {
 	for range 100 {
 		go func() {
 			defer wg.Done()
-			config := cm.GetConfig()
-			assert.Equal(t, "GoWorker", config.AppName)
-			assert.Equal(t, 8080, config.Port)
+			config, err := cm.GetConfig()
+			assert.NoError(t, err)
+			assert.Equal(t, "TaskManager", config.AppName)
 		}()
 	}
 	wg.Wait()

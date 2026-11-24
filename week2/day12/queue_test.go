@@ -1,44 +1,84 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func TestQueueConcurrent(t *testing.T) {
-	var wg sync.WaitGroup
-	var consumed [100]atomic.Int64
-	stopSignal := -1
+func TestQueueGetContextCancel(t *testing.T) {
 	q := NewQueue()
 
-	wg.Add(3)
-	for i := 1; i <= 3; i++ {
-		go func(id int) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, err := q.GetContext(ctx)
+		assert.Equal(t, context.Canceled, err)
+	}()
+
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	wg.Wait()
+}
+
+func TestQueueGetContextCanceledWithTask(t *testing.T) {
+	q := NewQueue()
+	q.Put(Task{
+		ID:   1,
+		Name: "Task-1",
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := q.GetContext(ctx)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, len(q.tasks))
+}
+
+func TestQueueConcurrentPutAndGet(t *testing.T) {
+	var wg sync.WaitGroup
+	var consumed [100]atomic.Int64
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopTask := Task{ID: -1}
+	q := NewQueue()
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		for i := range 100 {
+			q.Put(Task{
+				ID:   i,
+				Name: fmt.Sprintf("Task-%d", i),
+			})
+		}
+		q.Put(stopTask)
+		q.Put(stopTask)
+		q.Put(stopTask)
+	}()
+
+	for range 3 {
+		go func() {
 			defer wg.Done()
 			for {
-				task := q.Get()
-				if task == stopSignal {
-					fmt.Printf("consumer-%d: exit with receive cancel signal\n", id)
-					break
+				task, err := q.GetContext(ctx)
+				if task.ID == -1 {
+					return
 				}
-				consumed[task].Add(1)
-				fmt.Printf("consumer-%d: task=%d\n", id, task)
+				if err == nil {
+					consumed[int64(task.ID)].Add(1)
+				}
 			}
-		}(i)
+		}()
 	}
-	for task := range 100 {
-		q.Put(task)
-	}
-	q.Put(stopSignal)
-	q.Put(stopSignal)
-	q.Put(stopSignal)
 	wg.Wait()
-
-	for i := 0; i < len(consumed); i++ {
-		assert.Equal(t, int64(1), consumed[i].Load())
+	for i := range 100 {
+		assert.Equal(t, int64(1), consumed[int64(i)].Load())
 	}
 }
